@@ -533,11 +533,14 @@ func traceContentAttributeScopeForKey(key string) traceContentAttributeScope {
 		AttrPrompt, AttrInstructions, AttrSuffix,
 		AttrTools, AttrToolChoiceType, AttrToolChoiceName,
 		AttrRespTools, AttrRespToolChoiceType, AttrRespToolChoiceName,
-		AttrBifrostRawRequest:
+		AttrBifrostRawRequest, AttrRequestUser:
 		return traceContentAttributeScopeInput
 	case AttrOutputMessages, AttrRespReasoningText, AttrBifrostRawResponse:
 		return traceContentAttributeScopeOutput
-	case AttrToolName, AttrToolCallID, AttrToolCallArguments, AttrToolCallResult, AttrToolType:
+	// Provider error text can quote the request (vLLM validation errors do); the
+	// error type, code and status stay exported.
+	case AttrToolName, AttrToolCallID, AttrToolCallArguments, AttrToolCallResult, AttrToolType,
+		AttrError, AttrSpanError:
 		return traceContentAttributeScopeMixed
 	default:
 		return traceContentAttributeScopeNone
@@ -1029,6 +1032,8 @@ const (
 	// Error Attributes
 	AttrError     = "gen_ai.error"
 	AttrErrorCode = "gen_ai.error.code"
+	// AttrSpanError is the raw error text on fallback spans.
+	AttrSpanError = "error"
 	// AttrHTTPResponseStatusCode is the OTel semconv HTTP response status code (e.g. 400).
 	// Sourced from BifrostError.StatusCode; used as the status_code dimension on error metrics.
 	AttrHTTPResponseStatusCode = "http.response.status_code"
