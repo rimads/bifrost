@@ -168,6 +168,7 @@ func AllContentAttributeKeys() []string {
 		AttrOutputMessages, AttrRespReasoningText,
 		AttrToolName, AttrToolCallID, AttrToolCallArguments, AttrToolCallResult, AttrToolType,
 		AttrBifrostRawRequest, AttrBifrostRawResponse,
+		AttrRequestUser, AttrError, AttrSpanError,
 	}
 }
 

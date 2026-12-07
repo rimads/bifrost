@@ -5935,7 +5935,7 @@ func (bifrost *Bifrost) handleRequest(ctx *schemas.BifrostContext, req *schemas.
 		if fallbackReq == nil {
 			bifrost.logger.Debug("fallback provider %s with model %s is nil", fallback.Provider, fallback.Model)
 			ctx.AppendRoutingEngineLog(schemas.RoutingEngineCore, schemas.LogLevelWarn, fmt.Sprintf("Fallback %s/%s skipped: missing provider config or unsupported request type", fallback.Provider, fallback.Model))
-			tracer.SetAttribute(handle, "error", "fallback request preparation failed")
+			tracer.SetAttribute(handle, schemas.AttrSpanError, "fallback request preparation failed")
 			tracer.EndSpan(handle, schemas.SpanStatusError, "fallback request preparation failed")
 			continue
 		}
@@ -5958,7 +5958,7 @@ func (bifrost *Bifrost) handleRequest(ctx *schemas.BifrostContext, req *schemas.
 
 		// End span with error status
 		if fallbackErr.Error != nil {
-			tracer.SetAttribute(handle, "error", fallbackErr.Error.Message)
+			tracer.SetAttribute(handle, schemas.AttrSpanError, fallbackErr.Error.Message)
 		}
 		tracer.EndSpan(handle, schemas.SpanStatusError, "fallback failed")
 
@@ -6152,7 +6152,7 @@ func (bifrost *Bifrost) handleStreamRequest(ctx *schemas.BifrostContext, req *sc
 		fallbackReq := bifrost.prepareFallbackRequest(req, fallback)
 		if fallbackReq == nil {
 			ctx.AppendRoutingEngineLog(schemas.RoutingEngineCore, schemas.LogLevelWarn, fmt.Sprintf("Fallback %s/%s skipped: missing provider config or unsupported request type", fallback.Provider, fallback.Model))
-			tracer.SetAttribute(handle, "error", "fallback request preparation failed")
+			tracer.SetAttribute(handle, schemas.AttrSpanError, "fallback request preparation failed")
 			tracer.EndSpan(handle, schemas.SpanStatusError, "fallback request preparation failed")
 			continue
 		}
@@ -6191,7 +6191,7 @@ func (bifrost *Bifrost) handleStreamRequest(ctx *schemas.BifrostContext, req *sc
 
 		// End span with error status
 		if fallbackErr.Error != nil {
-			tracer.SetAttribute(handle, "error", fallbackErr.Error.Message)
+			tracer.SetAttribute(handle, schemas.AttrSpanError, fallbackErr.Error.Message)
 		}
 		tracer.EndSpan(handle, schemas.SpanStatusError, "fallback failed")
 
@@ -7621,10 +7621,15 @@ func executeRequestWithRetries[T any](
 			lastWasEncryptedContentStrip = true
 			extraAttempts++
 			shouldRetry = true
+			// Status and type only: the provider's 400 text can quote the prompt.
+			status, errType := bifrostError.EffectiveHTTPStatus(), "unknown"
+			if bifrostError.Error != nil && bifrostError.Error.Type != nil {
+				errType = *bifrostError.Error.Type
+			}
 			if isEncryptedReasoningRejection(bifrostError) {
-				logger.Warn("upstream rejected replayed encrypted reasoning content for %s/%s; retrying once without it: %s", providerKey, model, errMessage)
+				logger.Warn("upstream rejected replayed encrypted reasoning content for %s/%s (status %d, type %s); retrying once without it", providerKey, model, status, errType)
 			} else {
-				logger.Warn("upstream returned 400 for a request to %s/%s that replays encrypted reasoning; retrying once without it in case the token is the cause: %s", providerKey, model, errMessage)
+				logger.Warn("upstream returned 400 for a request to %s/%s that replays encrypted reasoning (status %d, type %s); retrying once without it in case the token is the cause", providerKey, model, status, errType)
 			}
 			ctx.AppendRoutingEngineLog(schemas.RoutingEngineCore, schemas.LogLevelWarn, fmt.Sprintf("Stripped unverifiable encrypted reasoning content from the request to %s/%s and retrying once", providerKey, model))
 		}

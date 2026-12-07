@@ -3,6 +3,7 @@ package schemas
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -617,5 +618,67 @@ func TestStripTraceAttributesClearsRawPayloads(t *testing.T) {
 				t.Error("source LLM payload was mutated")
 			}
 		})
+	}
+}
+
+// TestErrorTextAndRequestUserAreContent verifies provider error text and the caller's
+// user field leave spans with content stripped, while the error type, code and status stay.
+func TestErrorTextAndRequestUserAreContent(t *testing.T) {
+	const secret = "prompt quoted back by the provider: alex@example.com"
+	newSpans := func() []*Span {
+		llm := &LLMSpanData{
+			Chat: &ChatParameters{User: Ptr(secret)},
+			Error: &SpanError{
+				Detail:     &ErrorField{Message: secret, Type: Ptr("invalid_request_error"), Code: Ptr("bad_request")},
+				StatusCode: Ptr(400),
+				Type:       "provider",
+			},
+		}
+		text := &LLMSpanData{TextCompletion: &TextCompletionParameters{User: Ptr(secret)}}
+		root := RootSpanErrorAttributes(&BifrostError{
+			StatusCode: Ptr(400),
+			Error:      &ErrorField{Message: secret, Type: Ptr("invalid_request_error")},
+		}, ErrorType("provider"))
+		return []*Span{
+			{SpanID: "llm", Attributes: llm.Attributes()},
+			{SpanID: "text", Attributes: text.Attributes()},
+			{SpanID: "root", Attributes: root},
+			{SpanID: "fallback", Attributes: map[string]any{AttrSpanError: secret}},
+		}
+	}
+	wantKeys := map[string][]string{
+		"llm":      {AttrError, AttrRequestUser},
+		"text":     {AttrRequestUser},
+		"root":     {AttrError},
+		"fallback": {AttrSpanError},
+	}
+
+	// Content logging enabled: nothing is stripped, so the keys are exported as before.
+	for _, span := range newSpans() {
+		for _, key := range wantKeys[span.SpanID] {
+			assert.Equal(t, secret, span.Attributes[key], "span %s key %s", span.SpanID, key)
+		}
+	}
+
+	// Content logging disabled.
+	for _, span := range newSpans() {
+		stripped := StripSpanContent(span)
+		for _, key := range wantKeys[span.SpanID] {
+			assert.True(t, IsContentAttribute(key), key)
+			assert.NotContains(t, stripped.Attributes, key, "span %s", span.SpanID)
+		}
+		for k, v := range stripped.Attributes {
+			assert.NotContains(t, fmt.Sprint(v), "alex@example.com", "span %s key %s", span.SpanID, k)
+		}
+		switch span.SpanID {
+		case "llm":
+			assert.Equal(t, "invalid_request_error", stripped.Attributes[AttrErrorTypeSpec])
+			assert.Equal(t, "bad_request", stripped.Attributes[AttrErrorCode])
+			assert.Equal(t, 400, stripped.Attributes[AttrHTTPResponseStatusCode])
+			assert.Equal(t, "provider", stripped.Attributes[AttrBifrostErrorType])
+		case "root":
+			assert.Equal(t, 400, stripped.Attributes[AttrHTTPResponseStatusCode])
+			assert.Equal(t, "provider", stripped.Attributes[AttrBifrostErrorType])
+		}
 	}
 }
