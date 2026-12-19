@@ -1593,6 +1593,10 @@ func (m *ResponsesMessage) UnmarshalJSON(data []byte) error {
 	if t := gjson.GetBytes(data, "type").String(); isRawPreservedItem(t) {
 		mt := ResponsesMessageType(t)
 		m.Type = &mt
+		// Surface the item id for callers that key on it; encoding still re-emits the raw bytes.
+		if id := gjson.GetBytes(data, "id"); id.Type == gjson.String && id.String() != "" {
+			m.ID = Ptr(id.String())
+		}
 		// Also surface `arguments` (a JSON object for tool_search_call) so downstream
 		// consumers that read Arguments keep working; MarshalJSON still re-emits the
 		// preserved bytes verbatim, so this is additive and does not affect round-trip.

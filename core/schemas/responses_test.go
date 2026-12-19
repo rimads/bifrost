@@ -2467,6 +2467,9 @@ func TestResponsesMessagePreservesToolLimitReached(t *testing.T) {
 		if err := Unmarshal([]byte(item), &msg); err != nil {
 			t.Fatalf("unmarshal input item: %v", err)
 		}
+		if msg.ID == nil || *msg.ID != "tlr_1" {
+			t.Fatalf("expected ID tlr_1, got %v", msg.ID)
+		}
 		encoded, err := MarshalSorted(msg)
 		if err != nil {
 			t.Fatalf("marshal input item: %v", err)
