@@ -2423,3 +2423,56 @@ func TestResponsesMCPItemsKeepServerLabel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "deepwiki", gjson.GetBytes(out, "server_label").String(), string(out))
 }
+
+func TestResponsesMessagePreservesToolLimitReached(t *testing.T) {
+	item := `{"type":"tool_limit_reached","id":"tlr_1","tool":"web_search","limit":5}`
+
+	t.Run("non-stream response output", func(t *testing.T) {
+		raw := `{"id":"resp_1","object":"response","status":"completed","output":[` + item + `]}`
+		var resp BifrostResponsesResponse
+		if err := Unmarshal([]byte(raw), &resp); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+		if len(resp.Output) != 1 || resp.Output[0].Type == nil || *resp.Output[0].Type != ResponsesMessageTypeToolLimitReached {
+			t.Fatalf("expected one tool_limit_reached item, got %#v", resp.Output)
+		}
+		encoded, err := MarshalSorted(resp)
+		if err != nil {
+			t.Fatalf("marshal response: %v", err)
+		}
+		if !strings.Contains(string(encoded), item) {
+			t.Fatalf("expected item verbatim in %s", encoded)
+		}
+	})
+
+	t.Run("stream output_item events", func(t *testing.T) {
+		for _, kind := range []string{"response.output_item.added", "response.output_item.done"} {
+			raw := `{"type":"` + kind + `","output_index":2,"sequence_number":9,"item":` + item + `}`
+			var resp BifrostResponsesStreamResponse
+			if err := Unmarshal([]byte(raw), &resp); err != nil {
+				t.Fatalf("[%s] unmarshal: %v", kind, err)
+			}
+			encoded, err := MarshalSorted(resp.Item)
+			if err != nil {
+				t.Fatalf("[%s] marshal item: %v", kind, err)
+			}
+			if string(encoded) != item {
+				t.Fatalf("[%s] item not verbatim\nwant: %s\ngot:  %s", kind, item, encoded)
+			}
+		}
+	})
+
+	t.Run("input item", func(t *testing.T) {
+		var msg ResponsesMessage
+		if err := Unmarshal([]byte(item), &msg); err != nil {
+			t.Fatalf("unmarshal input item: %v", err)
+		}
+		encoded, err := MarshalSorted(msg)
+		if err != nil {
+			t.Fatalf("marshal input item: %v", err)
+		}
+		if string(encoded) != item {
+			t.Fatalf("input item not verbatim\nwant: %s\ngot:  %s", item, encoded)
+		}
+	})
+}

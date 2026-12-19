@@ -1494,6 +1494,8 @@ const (
 	ResponsesMessageTypeCompaction           ResponsesMessageType = "compaction"
 	ResponsesMessageTypeAdditionalTools      ResponsesMessageType = "additional_tools"
 	ResponsesMessageTypeAdvisorCall          ResponsesMessageType = "advisor_call" // Anthropic advisor server tool (server_tool_use + advisor_tool_result)
+	// OGX: a server-side tool hit its per-response call limit.
+	ResponsesMessageTypeToolLimitReached ResponsesMessageType = "tool_limit_reached"
 )
 
 // ResponsesMessage is a union type that can contain different types of input items
@@ -1557,6 +1559,7 @@ type ResponsesMessage struct {
 	// decode promotes them into the embedded mcp_list_tools fields and strips
 	// required fields. Rather than fail to deserialize the whole input array
 	// or drop/mangle these items, we round-trip the original bytes unchanged.
+	// OGX `tool_limit_reached` items (tool, limit) are kept the same way.
 	// Set by UnmarshalJSON, emitted by MarshalJSON; nil for every other type.
 	rawPreserved []byte
 }
@@ -1566,7 +1569,8 @@ type ResponsesMessage struct {
 func isRawPreservedItem(t string) bool {
 	return t == string(ResponsesMessageTypeToolSearchCall) ||
 		t == string(ResponsesMessageTypeToolSearchOutput) ||
-		t == string(ResponsesMessageTypeAdditionalTools)
+		t == string(ResponsesMessageTypeAdditionalTools) ||
+		t == string(ResponsesMessageTypeToolLimitReached)
 }
 
 // UnmarshalJSON preserves codex tool_search/additional_tools items verbatim
