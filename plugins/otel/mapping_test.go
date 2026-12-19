@@ -30,8 +30,7 @@ var contentAttrKeysWant = []string{
 	schemas.AttrInstructions,
 	schemas.AttrRespReasoningText,
 	schemas.AttrTools, schemas.AttrRespTools,
-	schemas.AttrToolName, schemas.AttrToolCallID,
-	schemas.AttrToolCallArguments, schemas.AttrToolCallResult, schemas.AttrToolType,
+	schemas.AttrToolCallArguments, schemas.AttrToolCallResult,
 	schemas.AttrToolChoiceType, schemas.AttrToolChoiceName,
 	schemas.AttrRespToolChoiceType, schemas.AttrRespToolChoiceName,
 }
@@ -70,7 +69,7 @@ func TestConvertAttributesStripsContentAllSpans(t *testing.T) {
 	}
 
 	// Content logging enabled: everything is present.
-	kept := kvMap(convertAttributesToKeyValues(attrs, false))
+	kept := kvMap(convertAttributesToKeyValues(attrs, false, false))
 	for k := range attrs {
 		if _, ok := kept[k]; !ok {
 			t.Errorf("with content enabled, attribute %q was dropped", k)
@@ -78,7 +77,7 @@ func TestConvertAttributesStripsContentAllSpans(t *testing.T) {
 	}
 
 	// Content logging disabled: content + tool content gone, metadata retained.
-	stripped := kvMap(convertAttributesToKeyValues(attrs, true))
+	stripped := kvMap(convertAttributesToKeyValues(attrs, true, false))
 	for _, gone := range []string{schemas.AttrInputMessages, schemas.AttrOutputMessages, schemas.AttrInputText, schemas.AttrToolCallArguments} {
 		if _, ok := stripped[gone]; ok {
 			t.Errorf("content attribute %q survived disableContentLogging", gone)
@@ -203,7 +202,7 @@ func TestAnyToKeyValueFidelity(t *testing.T) {
 // TestConvertAttributesEdgeCases is the E (nil/edge safety) path: nil map, empty string, and
 // empty slices must all yield no attribute rather than a zero-value or a panic.
 func TestConvertAttributesEdgeCases(t *testing.T) {
-	if got := convertAttributesToKeyValues(nil, false); got != nil {
+	if got := convertAttributesToKeyValues(nil, false, false); got != nil {
 		t.Errorf("nil attrs: got %#v, want nil", got)
 	}
 
@@ -337,11 +336,11 @@ func TestConvertSpanEventsStripContent(t *testing.T) {
 		},
 	}}
 
-	if got := convertSpanEvents(nil, false); got != nil {
+	if got := convertSpanEvents(nil, false, false); got != nil {
 		t.Errorf("nil events: got %#v, want nil", got)
 	}
 
-	kept := convertSpanEvents(events, false)
+	kept := convertSpanEvents(events, false, false)
 	if len(kept) != 1 || kept[0].Name != "gen_ai.content.completion" {
 		t.Fatalf("events not converted: %#v", kept)
 	}
@@ -353,7 +352,7 @@ func TestConvertSpanEventsStripContent(t *testing.T) {
 		t.Error("with content enabled, event output content should be present")
 	}
 
-	stripped := convertSpanEvents(events, true)
+	stripped := convertSpanEvents(events, true, false)
 	strippedAttrs := kvMap(stripped[0].Attributes)
 	if _, ok := strippedAttrs[schemas.AttrOutputMessages]; ok {
 		t.Error("event content attribute survived disableContentLogging")
@@ -461,7 +460,7 @@ func kvMap(kvs []*KeyValue) map[string]*AnyValue {
 // above), keeping the map-based assertions honest.
 func TestKVMapKeysUnique(t *testing.T) {
 	attrs := map[string]any{schemas.AttrRequestModel: "m", schemas.AttrProviderName: "p"}
-	kvs := convertAttributesToKeyValues(attrs, false)
+	kvs := convertAttributesToKeyValues(attrs, false, false)
 	if len(kvs) != len(kvMap(kvs)) {
 		t.Errorf("duplicate keys emitted: %d kvs collapsed to %d unique", len(kvs), len(kvMap(kvs)))
 	}
@@ -640,7 +639,7 @@ func TestOtelRawPayloadsAreOptIn(t *testing.T) {
 		{"content disabled wins", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := kvMap(convertSpanToOTELSpan("t1", newSpan(), tc.disableContent, tc.exportRaw).Attributes)
+			got := kvMap(convertSpanToOTELSpan("t1", newSpan(), tc.disableContent, false, tc.exportRaw).Attributes)
 			for _, k := range raw {
 				if _, ok := got[k]; ok != tc.want {
 					t.Errorf("%s present = %v, want %v", k, ok, tc.want)
@@ -800,7 +799,7 @@ func TestExcludedAttributesClearRawPayloads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stripped := schemas.StripTraceAttributes(newTrace(), tc.deny)
-			got := kvMap(convertSpanToOTELSpan("t1", stripped.Spans[0], false, true).Attributes)
+			got := kvMap(convertSpanToOTELSpan("t1", stripped.Spans[0], false, false, true).Attributes)
 			if _, ok := got[schemas.AttrBifrostRawRequest]; ok != tc.wantReq {
 				t.Errorf("raw_request exported = %v, want %v", ok, tc.wantReq)
 			}

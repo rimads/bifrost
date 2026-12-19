@@ -1,10 +1,12 @@
 package schemas
 
 import (
+	"fmt"
 	"maps"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // RawRequestBodyTextRewriter synchronizes runtime literal replacements into provider-native JSON.
@@ -157,6 +159,39 @@ func IsContentAttribute(key string) bool {
 	return traceContentAttributeScopeForKey(key) != traceContentAttributeScopeNone
 }
 
+var toolContentCaptureBytes atomic.Int64
+
+// SetToolContentCapture turns on tool content capture: the otel exporter keeps tool
+// arguments and results with content logging off (never on a trace a virtual key marked),
+// and core/mcp cuts each to maxBytes. Set it once, before serving: the cut happens when a
+// span is written and the exemption when it is exported. A different later value is refused.
+func SetToolContentCapture(maxBytes int) error {
+	if maxBytes <= 0 {
+		return fmt.Errorf("tool content capture needs a positive byte cap, got %d", maxBytes)
+	}
+	if toolContentCaptureBytes.CompareAndSwap(0, int64(maxBytes)) {
+		return nil
+	}
+	if cur := toolContentCaptureBytes.Load(); cur != int64(maxBytes) {
+		return fmt.Errorf("tool content capture is already set to %d bytes; restart to change it", cur)
+	}
+	return nil
+}
+
+// ToolContentCaptureBytes is the per-value cap set by SetToolContentCapture, 0 when off.
+func ToolContentCaptureBytes() int {
+	return int(toolContentCaptureBytes.Load())
+}
+
+// CutToolContent cuts s to at most maxBytes without splitting a UTF-8 sequence.
+// cut reports whether anything was dropped.
+func CutToolContent(s string, maxBytes int) (out string, cut bool) {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s, false
+	}
+	return strings.ToValidUTF8(s[:maxBytes], ""), true
+}
+
 // AllContentAttributeKeys returns every key IsContentAttribute treats as content.
 // Exported so callers and tests derive the set instead of hand-copying it.
 func AllContentAttributeKeys() []string {
@@ -166,7 +201,7 @@ func AllContentAttributeKeys() []string {
 		AttrTools, AttrToolChoiceType, AttrToolChoiceName,
 		AttrRespTools, AttrRespToolChoiceType, AttrRespToolChoiceName,
 		AttrOutputMessages, AttrRespReasoningText,
-		AttrToolName, AttrToolCallID, AttrToolCallArguments, AttrToolCallResult, AttrToolType,
+		AttrToolCallArguments, AttrToolCallResult,
 		AttrBifrostRawRequest, AttrBifrostRawResponse,
 		AttrRequestUser, AttrError, AttrSpanError,
 	}

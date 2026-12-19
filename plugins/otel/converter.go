@@ -121,7 +121,11 @@ func (p *OtelPlugin) convertTraceToResourceSpan(serviceName string, trace *schem
 	// A virtual key that turned content logging off marks the root span; it tightens this profile's
 	// own flag for this trace only and, like the flag, covers content attributes and raw payloads.
 	// The mark is never written as false, so it cannot loosen a profile that disables content.
-	traceDisableContent := disableContentLogging || schemas.ContentLoggingDisabledForTrace(trace)
+	vkDisabled := schemas.ContentLoggingDisabledForTrace(trace)
+	traceDisableContent := disableContentLogging || vkDisabled
+	// Tool content capture exempts tool arguments and results from the profile's flag,
+	// never from a virtual key's mark.
+	keepToolContent := toolContentCaptureOn() && !vkDisabled
 
 	otelSpans := make([]*Span, 0, len(trace.Spans))
 	for _, span := range trace.Spans {
@@ -131,7 +135,7 @@ func (p *OtelPlugin) convertTraceToResourceSpan(serviceName string, trace *schem
 		// disableRootSpanContent drops content from the root span only (the framework duplicates
 		// input/output onto it for trace-level display); child spans keep their full content.
 		spanDisableContent := traceDisableContent || (disableRootSpanContent && span == trace.RootSpan)
-		otelSpan := convertSpanToOTELSpan(traceID, span, spanDisableContent, exportRawPayloads)
+		otelSpan := convertSpanToOTELSpan(traceID, span, spanDisableContent, keepToolContent, exportRawPayloads)
 		// If the span's direct parent was filtered, rewrite its parent ID to the
 		// nearest exported ancestor so the hierarchy stays connected.
 		if effectiveParent, ok := reparent[span.ParentID]; ok {
@@ -175,7 +179,7 @@ func (p *OtelPlugin) convertTraceToResourceSpan(serviceName string, trace *schem
 }
 
 // convertSpanToOTELSpan converts a single Bifrost span to OTEL format
-func convertSpanToOTELSpan(traceID string, span *schemas.Span, disableContentLogging bool, exportRawPayloads bool) *Span {
+func convertSpanToOTELSpan(traceID string, span *schemas.Span, disableContentLogging, keepToolContent bool, exportRawPayloads bool) *Span {
 	otelSpan := &Span{
 		TraceId:           hexToBytes(traceID, 16),
 		SpanId:            hexToBytes(span.SpanID, 8),
@@ -183,9 +187,9 @@ func convertSpanToOTELSpan(traceID string, span *schemas.Span, disableContentLog
 		Kind:              convertSpanKind(span.Kind),
 		StartTimeUnixNano: uint64(span.StartTime.UnixNano()),
 		EndTimeUnixNano:   uint64(span.EndTime.UnixNano()),
-		Attributes:        convertAttributesToKeyValues(span.Attributes, disableContentLogging),
+		Attributes:        convertAttributesToKeyValues(span.Attributes, disableContentLogging, keepToolContent),
 		Status:            convertSpanStatus(span.Status, span.StatusMsg),
-		Events:            convertSpanEvents(span.Events, disableContentLogging),
+		Events:            convertSpanEvents(span.Events, disableContentLogging, keepToolContent),
 	}
 
 	// Raw lives on span.LLM, never in Attributes, so non-opted connectors cannot see it.
@@ -228,15 +232,15 @@ func (p *OtelPlugin) getInstrumentationScope(serviceName string) *commonpb.Instr
 }
 
 // convertAttributesToKeyValues converts map[string]any to OTEL KeyValue slice.
-// When disableContentLogging is true, attributes carrying message/input/output content or
-// tool definitions/arguments/results are dropped so only metadata is exported.
-func convertAttributesToKeyValues(attrs map[string]any, disableContentLogging bool) []*KeyValue {
+// When disableContentLogging is true, content attributes (schemas.IsContentAttribute) are
+// dropped so only metadata is exported; keepToolContent keeps tool arguments and results.
+func convertAttributesToKeyValues(attrs map[string]any, disableContentLogging, keepToolContent bool) []*KeyValue {
 	if attrs == nil {
 		return nil
 	}
 	kvs := make([]*KeyValue, 0, len(attrs))
 	for k, v := range attrs {
-		if disableContentLogging && schemas.IsContentAttribute(k) {
+		if disableContentLogging && schemas.IsContentAttribute(k) && !(keepToolContent && isToolContent(k)) {
 			continue
 		}
 		kv := anyToKeyValue(k, v)
@@ -396,7 +400,7 @@ func convertSpanStatus(status schemas.SpanStatus, msg string) *tracepb.Status {
 }
 
 // convertSpanEvents converts Bifrost span events to OTEL events
-func convertSpanEvents(events []schemas.SpanEvent, disableContentLogging bool) []*Event {
+func convertSpanEvents(events []schemas.SpanEvent, disableContentLogging, keepToolContent bool) []*Event {
 	if len(events) == 0 {
 		return nil
 	}
@@ -405,8 +409,16 @@ func convertSpanEvents(events []schemas.SpanEvent, disableContentLogging bool) [
 		otelEvents[i] = &Event{
 			TimeUnixNano: uint64(event.Timestamp.UnixNano()),
 			Name:         event.Name,
-			Attributes:   convertAttributesToKeyValues(event.Attributes, disableContentLogging),
+			Attributes:   convertAttributesToKeyValues(event.Attributes, disableContentLogging, keepToolContent),
 		}
 	}
 	return otelEvents
+}
+
+// toolContentCaptureOn is core's process-wide tool content switch; a var so tests can
+// set it without touching core's set-once state.
+var toolContentCaptureOn = func() bool { return schemas.ToolContentCaptureBytes() > 0 }
+
+func isToolContent(key string) bool {
+	return key == schemas.AttrToolCallArguments || key == schemas.AttrToolCallResult
 }

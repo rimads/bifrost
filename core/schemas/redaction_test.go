@@ -103,6 +103,60 @@ func TestIsContentAttribute(t *testing.T) {
 	assert.False(t, IsContentAttribute(AttrBifrostStopSequencesJoined))
 }
 
+// TestToolLabelsAreNotContent keeps a tool span identifiable with content logging off:
+// name, call id and type survive, arguments and results do not.
+func TestToolLabelsAreNotContent(t *testing.T) {
+	for _, key := range []string{AttrToolName, AttrToolCallID, AttrToolType} {
+		assert.False(t, IsContentAttribute(key), key)
+		assert.NotContains(t, AllContentAttributeKeys(), key)
+	}
+	for _, key := range []string{AttrToolCallArguments, AttrToolCallResult} {
+		assert.True(t, IsContentAttribute(key), key)
+	}
+
+	span := &Span{Attributes: map[string]any{
+		AttrToolName: "calc", AttrToolCallID: "call_1", AttrToolType: "function",
+		AttrToolCallArguments: `{"x":1}`, AttrToolCallResult: `{"y":2}`,
+	}}
+	assert.Equal(t, map[string]any{AttrToolName: "calc", AttrToolCallID: "call_1", AttrToolType: "function"},
+		StripSpanContent(span).Attributes)
+}
+
+// TestToolContentCaptureIsSetOnce pins the switch: set once, before serving, and never
+// a reason for the classifier to change. It mutates process-wide state, so no t.Parallel().
+func TestToolContentCaptureIsSetOnce(t *testing.T) {
+	require.Error(t, SetToolContentCapture(0))
+	require.NoError(t, SetToolContentCapture(8192))
+	require.NoError(t, SetToolContentCapture(8192), "the same value again is a no-op")
+	require.Error(t, SetToolContentCapture(4096))
+	assert.Equal(t, 8192, ToolContentCaptureBytes())
+
+	// Connectors other than otel still strip tool content.
+	assert.True(t, IsContentAttribute(AttrToolCallArguments))
+	assert.True(t, IsContentAttribute(AttrToolCallResult))
+	span := &Span{Attributes: map[string]any{AttrToolCallArguments: "a", AttrToolCallResult: "r"}}
+	assert.Empty(t, StripSpanContent(span).Attributes)
+}
+
+func TestCutToolContent(t *testing.T) {
+	out, cut := CutToolContent("abc", 0)
+	assert.Equal(t, "abc", out)
+	assert.False(t, cut)
+
+	out, cut = CutToolContent("abc", 3)
+	assert.Equal(t, "abc", out)
+	assert.False(t, cut)
+
+	out, cut = CutToolContent(strings.Repeat("a", 100*1024), 8192)
+	assert.Len(t, out, 8192)
+	assert.True(t, cut)
+
+	// A cut inside a multi-byte rune drops the partial rune.
+	out, cut = CutToolContent("aé", 2)
+	assert.Equal(t, "a", out)
+	assert.True(t, cut)
+}
+
 // TestTraceApplyRedactionReplacementsRedactsContentAttributes verifies trace redaction honors attribute phase.
 func TestTraceApplyRedactionReplacementsRedactsContentAttributes(t *testing.T) {
 	trace := &Trace{}

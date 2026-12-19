@@ -538,9 +538,9 @@ func traceContentAttributeScopeForKey(key string) traceContentAttributeScope {
 	case AttrOutputMessages, AttrRespReasoningText, AttrBifrostRawResponse:
 		return traceContentAttributeScopeOutput
 	// Provider error text can quote the request (vLLM validation errors do); the
-	// error type, code and status stay exported.
-	case AttrToolName, AttrToolCallID, AttrToolCallArguments, AttrToolCallResult, AttrToolType,
-		AttrError, AttrSpanError:
+	// error type, code and status stay exported. Tool name, call id and type are
+	// labels, not content.
+	case AttrToolCallArguments, AttrToolCallResult, AttrError, AttrSpanError:
 		return traceContentAttributeScopeMixed
 	default:
 		return traceContentAttributeScopeNone
@@ -1144,6 +1144,12 @@ const (
 	AttrToolCallArguments = "gen_ai.tool.call.arguments"
 	AttrToolCallResult    = "gen_ai.tool.call.result"
 	AttrToolType          = "gen_ai.tool.type"
+
+	// Set with a cut tool argument or result value: true, and its size before the cut.
+	AttrToolCallArgumentsTruncated = "bifrost.tool.call.arguments.truncated"
+	AttrToolCallArgumentsBytes     = "bifrost.tool.call.arguments.original_bytes"
+	AttrToolCallResultTruncated    = "bifrost.tool.call.result.truncated"
+	AttrToolCallResultBytes        = "bifrost.tool.call.result.original_bytes"
 
 	// OTel MCP semconv attributes on mcp.client spans, read by the duration metric.
 	AttrMCPMethodName    = "mcp.method.name"   // e.g. tools/call, tools/list, ping

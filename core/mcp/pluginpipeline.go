@@ -109,13 +109,21 @@ func (m *MCPManager) RunWithPluginPipeline(
 			}
 			// GetToolArguments returns interface{}; the Responses branch boxes a *string, so
 			// a nil pointer survives the != nil guard. Deref non-nil so the attr is the JSON string.
-			if args := r.GetToolArguments(); args != nil {
-				if p, ok := args.(*string); ok {
-					if p != nil {
-						tracer.SetAttribute(handle, schemas.AttrToolCallArguments, *p)
-					}
-				} else {
+			limit := schemas.ToolContentCaptureBytes()
+			switch args := r.GetToolArguments().(type) {
+			case nil:
+			case *string:
+				if args != nil {
+					setToolContent(tracer, handle, limit, schemas.AttrToolCallArguments, schemas.AttrToolCallArgumentsTruncated, schemas.AttrToolCallArgumentsBytes, *args)
+				}
+			case string:
+				setToolContent(tracer, handle, limit, schemas.AttrToolCallArguments, schemas.AttrToolCallArgumentsTruncated, schemas.AttrToolCallArgumentsBytes, args)
+			default:
+				// Only a string can be cut, so a capped value is marshaled first.
+				if limit == 0 {
 					tracer.SetAttribute(handle, schemas.AttrToolCallArguments, args)
+				} else if data, err := schemas.MarshalString(args); err == nil {
+					setToolContent(tracer, handle, limit, schemas.AttrToolCallArguments, schemas.AttrToolCallArgumentsTruncated, schemas.AttrToolCallArgumentsBytes, data)
 				}
 			}
 			if r.ChatAssistantMessageToolCall != nil && r.ChatAssistantMessageToolCall.ID != nil {
@@ -136,7 +144,7 @@ func (m *MCPManager) RunWithPluginPipeline(
 			}
 			if req != nil && req.RequestType.IsExecuteTool() {
 				if data, err := schemas.MarshalString(finalResponse); err == nil {
-					tracer.SetAttribute(opSpanHandle, schemas.AttrToolCallResult, data)
+					setToolContent(tracer, opSpanHandle, schemas.ToolContentCaptureBytes(), schemas.AttrToolCallResult, schemas.AttrToolCallResultTruncated, schemas.AttrToolCallResultBytes, data)
 				}
 			}
 		}
@@ -583,4 +591,15 @@ func setMCPGovernanceSpanAttrs(tracer schemas.Tracer, handle schemas.SpanHandle,
 	setIfPresent(schemas.BifrostContextKeyGovernanceBusinessUnitName, schemas.AttrBifrostBusinessUnitName)
 	setIfPresent(schemas.BifrostContextKeyGovernanceProjectID, schemas.AttrBifrostProjectID)
 	setIfPresent(schemas.BifrostContextKeyGovernanceProjectName, schemas.AttrBifrostProjectName)
+}
+
+// setToolContent sets a tool argument or result, cut to limit when it is
+// positive, with its original size when cut.
+func setToolContent(tracer schemas.Tracer, handle schemas.SpanHandle, limit int, key, truncatedKey, bytesKey, value string) {
+	out, cut := schemas.CutToolContent(value, limit)
+	tracer.SetAttribute(handle, key, out)
+	if cut {
+		tracer.SetAttribute(handle, truncatedKey, true)
+		tracer.SetAttribute(handle, bytesKey, len(value))
+	}
 }
