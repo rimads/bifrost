@@ -994,7 +994,7 @@ func TestDeepCopyResponsesMessagePreservesExtendedFields(t *testing.T) {
 				Annotations: &map[string]any{"readOnlyHint": true},
 			}}},
 			ResponsesMCPApprovalResponse: &ResponsesMCPApprovalResponse{
-				ApprovalRequestID: "approval_1", Approve: true, Reason: Ptr("allowed"),
+				ApprovalRequestID: "approval_1", Approve: Ptr(true), Reason: Ptr("allowed"),
 			},
 			ResponsesAdvisorCall: &ResponsesAdvisorCall{
 				ResultType:       "advisor_result",
@@ -2422,4 +2422,102 @@ func TestResponsesMCPItemsKeepServerLabel(t *testing.T) {
 	out, err := Marshal(msg)
 	require.NoError(t, err)
 	assert.Equal(t, "deepwiki", gjson.GetBytes(out, "server_label").String(), string(out))
+}
+
+func TestResponsesMCPApproveRoundTrip(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		approve *bool // nil: "approve" must be absent from the output
+	}{
+		{"mcp_call keeps approval_request_id without approve", `{"type":"mcp_call","id":"mcp_1","server_label":"deepwiki","name":"ask","arguments":"{}","output":"ok","approval_request_id":"approval_1"}`, nil},
+		{"mcp_approval_response approve true", `{"type":"mcp_approval_response","approval_request_id":"approval_1","approve":true}`, Ptr(true)},
+		{"mcp_approval_response approve false", `{"type":"mcp_approval_response","approval_request_id":"approval_1","approve":false,"reason":"no"}`, Ptr(false)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for name, roundTrip := range map[string]func([]byte, *ResponsesMessage) ([]byte, error){
+				"sonic": func(b []byte, m *ResponsesMessage) ([]byte, error) {
+					if err := Unmarshal(b, m); err != nil {
+						return nil, err
+					}
+					return Marshal(m)
+				},
+				"encoding/json": func(b []byte, m *ResponsesMessage) ([]byte, error) {
+					if err := json.Unmarshal(b, m); err != nil {
+						return nil, err
+					}
+					return json.Marshal(m)
+				},
+			} {
+				var msg ResponsesMessage
+				out, err := roundTrip([]byte(tc.raw), &msg)
+				require.NoError(t, err, name)
+				assert.Equal(t, "approval_1", gjson.GetBytes(out, "approval_request_id").String(), "%s: %s", name, out)
+				got := gjson.GetBytes(out, "approve")
+				if tc.approve == nil {
+					assert.False(t, got.Exists(), "%s added approve: %s", name, out)
+					continue
+				}
+				require.True(t, got.Exists(), "%s dropped approve: %s", name, out)
+				assert.Equal(t, *tc.approve, got.Bool(), "%s: %s", name, out)
+			}
+		})
+	}
+}
+
+func TestResponsesMessagePreservesToolLimitReached(t *testing.T) {
+	item := `{"type":"tool_limit_reached","id":"tlr_1","tool":"web_search","limit":5}`
+
+	t.Run("non-stream response output", func(t *testing.T) {
+		raw := `{"id":"resp_1","object":"response","status":"completed","output":[` + item + `]}`
+		var resp BifrostResponsesResponse
+		if err := Unmarshal([]byte(raw), &resp); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+		if len(resp.Output) != 1 || resp.Output[0].Type == nil || *resp.Output[0].Type != ResponsesMessageTypeToolLimitReached {
+			t.Fatalf("expected one tool_limit_reached item, got %#v", resp.Output)
+		}
+		encoded, err := MarshalSorted(resp)
+		if err != nil {
+			t.Fatalf("marshal response: %v", err)
+		}
+		if !strings.Contains(string(encoded), item) {
+			t.Fatalf("expected item verbatim in %s", encoded)
+		}
+	})
+
+	t.Run("stream output_item events", func(t *testing.T) {
+		for _, kind := range []string{"response.output_item.added", "response.output_item.done"} {
+			raw := `{"type":"` + kind + `","output_index":2,"sequence_number":9,"item":` + item + `}`
+			var resp BifrostResponsesStreamResponse
+			if err := Unmarshal([]byte(raw), &resp); err != nil {
+				t.Fatalf("[%s] unmarshal: %v", kind, err)
+			}
+			encoded, err := MarshalSorted(resp.Item)
+			if err != nil {
+				t.Fatalf("[%s] marshal item: %v", kind, err)
+			}
+			if string(encoded) != item {
+				t.Fatalf("[%s] item not verbatim\nwant: %s\ngot:  %s", kind, item, encoded)
+			}
+		}
+	})
+
+	t.Run("input item", func(t *testing.T) {
+		var msg ResponsesMessage
+		if err := Unmarshal([]byte(item), &msg); err != nil {
+			t.Fatalf("unmarshal input item: %v", err)
+		}
+		if msg.ID == nil || *msg.ID != "tlr_1" {
+			t.Fatalf("expected ID tlr_1, got %v", msg.ID)
+		}
+		encoded, err := MarshalSorted(msg)
+		if err != nil {
+			t.Fatalf("marshal input item: %v", err)
+		}
+		if string(encoded) != item {
+			t.Fatalf("input item not verbatim\nwant: %s\ngot:  %s", item, encoded)
+		}
+	})
 }
