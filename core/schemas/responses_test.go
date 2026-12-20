@@ -994,7 +994,7 @@ func TestDeepCopyResponsesMessagePreservesExtendedFields(t *testing.T) {
 				Annotations: &map[string]any{"readOnlyHint": true},
 			}}},
 			ResponsesMCPApprovalResponse: &ResponsesMCPApprovalResponse{
-				ApprovalRequestID: "approval_1", Approve: true, Reason: Ptr("allowed"),
+				ApprovalRequestID: "approval_1", Approve: Ptr(true), Reason: Ptr("allowed"),
 			},
 			ResponsesAdvisorCall: &ResponsesAdvisorCall{
 				ResultType:       "advisor_result",
@@ -2422,6 +2422,48 @@ func TestResponsesMCPItemsKeepServerLabel(t *testing.T) {
 	out, err := Marshal(msg)
 	require.NoError(t, err)
 	assert.Equal(t, "deepwiki", gjson.GetBytes(out, "server_label").String(), string(out))
+}
+
+func TestResponsesMCPApproveRoundTrip(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		approve *bool // nil: "approve" must be absent from the output
+	}{
+		{"mcp_call keeps approval_request_id without approve", `{"type":"mcp_call","id":"mcp_1","server_label":"deepwiki","name":"ask","arguments":"{}","output":"ok","approval_request_id":"approval_1"}`, nil},
+		{"mcp_approval_response approve true", `{"type":"mcp_approval_response","approval_request_id":"approval_1","approve":true}`, Ptr(true)},
+		{"mcp_approval_response approve false", `{"type":"mcp_approval_response","approval_request_id":"approval_1","approve":false,"reason":"no"}`, Ptr(false)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for name, roundTrip := range map[string]func([]byte, *ResponsesMessage) ([]byte, error){
+				"sonic": func(b []byte, m *ResponsesMessage) ([]byte, error) {
+					if err := Unmarshal(b, m); err != nil {
+						return nil, err
+					}
+					return Marshal(m)
+				},
+				"encoding/json": func(b []byte, m *ResponsesMessage) ([]byte, error) {
+					if err := json.Unmarshal(b, m); err != nil {
+						return nil, err
+					}
+					return json.Marshal(m)
+				},
+			} {
+				var msg ResponsesMessage
+				out, err := roundTrip([]byte(tc.raw), &msg)
+				require.NoError(t, err, name)
+				assert.Equal(t, "approval_1", gjson.GetBytes(out, "approval_request_id").String(), "%s: %s", name, out)
+				got := gjson.GetBytes(out, "approve")
+				if tc.approve == nil {
+					assert.False(t, got.Exists(), "%s added approve: %s", name, out)
+					continue
+				}
+				require.True(t, got.Exists(), "%s dropped approve: %s", name, out)
+				assert.Equal(t, *tc.approve, got.Bool(), "%s: %s", name, out)
+			}
+		})
+	}
 }
 
 func TestResponsesMessagePreservesToolLimitReached(t *testing.T) {
