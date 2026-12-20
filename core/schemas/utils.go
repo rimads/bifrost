@@ -1776,6 +1776,10 @@ func DeepCopyResponsesMessage(original ResponsesMessage) ResponsesMessage {
 				copyReason := *original.ResponsesToolMessage.ResponsesMCPApprovalResponse.Reason
 				copyApprovalResponse.Reason = &copyReason
 			}
+			if original.ResponsesToolMessage.ResponsesMCPApprovalResponse.Approve != nil {
+				copyApprove := *original.ResponsesToolMessage.ResponsesMCPApprovalResponse.Approve
+				copyApprovalResponse.Approve = &copyApprove
+			}
 			copy.ResponsesToolMessage.ResponsesMCPApprovalResponse = &copyApprovalResponse
 		}
 

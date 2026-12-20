@@ -2998,9 +2998,10 @@ type ResponsesMCPApprovalRequestAction struct {
 
 // ResponsesMCPApprovalResponse represents a MCP approval response
 type ResponsesMCPApprovalResponse struct {
-	ApprovalRequestID string  `json:"approval_request_id"`
-	Approve           bool    `json:"approve"`
-	Reason            *string `json:"reason,omitempty"`
+	ApprovalRequestID string `json:"approval_request_id"`
+	// Pointer: mcp_call items share approval_request_id and must not gain an "approve".
+	Approve *bool   `json:"approve,omitempty"`
+	Reason  *string `json:"reason,omitempty"`
 }
 
 // -----------------------------------------------------------------------------
