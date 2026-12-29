@@ -3777,6 +3777,32 @@ func TestTracingMiddleware_AccessLogIncludesRequestID(t *testing.T) {
 	}
 }
 
+// TestAccessLogDropsQueryString: a query string can hold what a caller typed, so the
+// access log names the path only.
+func TestAccessLogDropsQueryString(t *testing.T) {
+	logger := &captureLogger{}
+	SetLogger(logger)
+	defer SetLogger(&mockLogger{})
+	cors := NewCorsMiddleware(&lib.Config{ClientConfig: &configstore.ClientConfig{}}).Middleware()
+
+	for uri, want := range map[string]string{
+		"/v1/files?after=Jane&q=met%20formin": "/v1/files",
+		"/v1/files/a%2Fb?x":                   "/v1/files/a%2Fb",
+		"/v1/responses":                       "/v1/responses",
+	} {
+		logger.events = nil
+		ctx := &fasthttp.RequestCtx{}
+		ctx.Request.SetRequestURI(uri)
+		cors(func(*fasthttp.RequestCtx) {})(ctx)
+		if len(logger.events) != 1 {
+			t.Fatalf("%s: access log events = %d, want 1", uri, len(logger.events))
+		}
+		if got := logger.events[0].strFields["http.target"]; got != want {
+			t.Errorf("%s: http.target = %q, want %q", uri, got, want)
+		}
+	}
+}
+
 // fakePreAuthPlugin is a minimal HTTPTransportPlugin whose pre-auth hook is supplied per test;
 // the remaining transport hooks are inert.
 type fakePreAuthPlugin struct {

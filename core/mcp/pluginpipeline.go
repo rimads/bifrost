@@ -142,12 +142,11 @@ func (m *MCPManager) RunWithPluginPipeline(
 		}
 		setMCPGovernanceSpanAttrs(tracer, opSpanHandle, ctx)
 		if finalError != nil {
-			msg := ""
-			if finalError.Error != nil {
-				msg = finalError.Error.Message
-			}
-			tracer.SetAttribute(opSpanHandle, schemas.AttrErrorTypeSpec, mcpErrorType(finalError))
-			tracer.EndSpan(opSpanHandle, schemas.SpanStatusError, msg)
+			// The class only: a tool server's error text can quote the call's arguments, and
+			// span status is exported even with content logging off.
+			errType := mcpErrorType(finalError)
+			tracer.SetAttribute(opSpanHandle, schemas.AttrErrorTypeSpec, errType)
+			tracer.EndSpan(opSpanHandle, schemas.SpanStatusError, errType)
 		} else {
 			tracer.EndSpan(opSpanHandle, schemas.SpanStatusOk, "")
 		}

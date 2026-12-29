@@ -90,7 +90,7 @@ func TestConvertTraceToResourceSpan_VirtualKeyContentLoggingOff(t *testing.T) {
 		child.Attributes = map[string]any{
 			schemas.AttrInputMessages:  `[{"role":"user","content":"hello"}]`,
 			schemas.AttrOutputMessages: `[{"role":"assistant","content":"hi there"}]`,
-			// Text-completion suffix is caller-supplied prompt text; stop sequences are a parameter.
+			// Text-completion suffix and stop sequences are caller-supplied text.
 			schemas.AttrSuffix:        "and they lived happily",
 			schemas.AttrStopSequences: []string{"END"},
 		}
@@ -133,8 +133,8 @@ func TestConvertTraceToResourceSpan_VirtualKeyContentLoggingOff(t *testing.T) {
 	if got := attrString(child, schemas.AttrSuffix); got != "" {
 		t.Errorf("suffix = %q, want empty when the key disabled content (it is prompt text)", got)
 	}
-	if !hasAttr(child, schemas.AttrStopSequences) {
-		t.Error("stop sequences are a request parameter and must still export when the key disabled content")
+	if hasAttr(child, schemas.AttrStopSequences) {
+		t.Error("stop sequences are text the caller wrote and must not export when the key disabled content")
 	}
 	if got := attrString(root, schemas.AttrRequestModel); got != "gpt-4o-mini" {
 		t.Errorf("root request model = %q, want retained (not content)", got)

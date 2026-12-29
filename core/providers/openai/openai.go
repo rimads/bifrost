@@ -828,7 +828,7 @@ func HandleOpenAITextCompletionStreaming(
 				umErr := sonic.UnmarshalString(jsonData, &response)
 				schemas.AddStreamParse(ctx, time.Since(parseStart))
 				if umErr != nil {
-					logger.Warn("Failed to parse stream response: %v", umErr)
+					logger.Warn("%s", streamParseFailure(umErr, jsonData))
 					continue
 				}
 			}
@@ -1613,7 +1613,7 @@ func HandleOpenAIChatCompletionStreaming(
 				umErr := sonic.UnmarshalString(jsonData, &response)
 				schemas.AddStreamParse(ctx, time.Since(parseStart))
 				if umErr != nil {
-					logger.Warn("Failed to parse stream response: %v", umErr)
+					logger.Warn("%s", streamParseFailure(umErr, jsonData))
 					continue
 				}
 			}
@@ -2444,7 +2444,7 @@ func HandleOpenAIResponsesStreaming(
 				}
 				schemas.AddStreamParse(ctx, time.Since(parseStart))
 				if umErr != nil {
-					logger.Warn("Failed to parse stream response: %v", umErr)
+					logger.Warn("%s", streamParseFailure(umErr, jsonData))
 					continue
 				}
 
