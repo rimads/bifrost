@@ -875,7 +875,8 @@ func (m *ToolsManager) executeToolInternal(
 			}
 		}
 
-		m.logger.Error("%s Tool execution failed for %s via client %s: %v", MCPLogPrefix, toolName, executionConfig.Name, callErr)
+		// The error's Go type only: a tool server's error text can quote the call's arguments.
+		m.logger.Error("%s Tool execution failed for %s via client %s (%T)", MCPLogPrefix, toolName, executionConfig.Name, callErr)
 		// Reported by the recovery itself rather than inferred from toolCtx:
 		// recovery runs inside that budget, so consuming what was left of it is
 		// an ordinary outcome of the bounded wait, but the wait ends AT the
